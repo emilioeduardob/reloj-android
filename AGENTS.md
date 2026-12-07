@@ -35,6 +35,8 @@ app/src/main/java/com/example/relojandroid/
 │   ├── IconRepository.kt        # LaMetric icon cache + download manager
 │   ├── LaMetricIcon.kt          # LaMetric icon data models
 │   └── LaMetricIconApi.kt       # LaMetric icon catalog client
+├── camera/
+│   └── CameraStreamer.kt        # CameraX front camera -> JPEG frames (SharedFlow)
 ├── engine/
 │   ├── PixelMatrix.kt           # Virtual LED grid (default 37×8)
 │   ├── PixelFont.kt             # 3×5 / 5×7 pixel font extensions
@@ -108,3 +110,19 @@ app/src/main/assets/web/index.html  # Config panel served at /
 - Kanji source: replace or extend `KanjiApi`; the default list is `"joyo"`.
 - New touch behavior: implement `Face.onTap()` or add new gestures in
   `PixelClockScreen` and route them through `FaceEngine`.
+
+## IP camera
+
+- `CameraStreamer` binds CameraX (front camera, `ImageAnalysis`) to `MainActivity`'s
+  lifecycle, so it only streams while the clock is in the foreground. It is enabled
+  by `Settings.cameraEnabled` (off by default); the `CAMERA` permission is requested
+  from `MainActivity` when the setting is turned on.
+- Routes: `GET /api/camera/stream` (MJPEG, `multipart/x-mixed-replace`),
+  `GET /api/camera/snapshot` (single JPEG), `GET /api/camera/status`.
+- `GET /api/camera/status` lists `supportedResolutions` (YUV sizes of the front camera,
+  4:3 or 16:9, up to 1920x1080). The panel fills its selector from it and
+  `POST /api/settings` rejects other `cameraResolution` values.
+- The camera pauses when the battery reaches 42 °C and resumes below 40 °C
+  (`CameraStreamer.nextThermalPaused`); `/api/camera/status` reports
+  `batteryTempC` and `thermalPaused`.
+- There is no authentication: the feed is visible to anyone on the LAN.

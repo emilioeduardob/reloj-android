@@ -170,6 +170,33 @@
     </div>
 
     <div class="card">
+        <h2>Camera</h2>
+        <div class="face-row">
+            <span>Enable front camera</span>
+            <label class="switch">
+                <input type="checkbox" id="cameraEnabled">
+                <span class="slider"></span>
+            </label>
+        </div>
+        <div class="status" id="cameraStatus">-</div>
+
+        <label for="cameraResolution">Resolution</label>
+        <select id="cameraResolution"></select>
+
+        <label for="cameraFps">Frames per second: <span id="cameraFpsValue">10</span></label>
+        <input id="cameraFps" type="range" min="1" max="30" step="1">
+
+        <label for="cameraQuality">JPEG quality: <span id="cameraQualityValue">70</span></label>
+        <input id="cameraQuality" type="range" min="10" max="100" step="5">
+
+        <br>
+        <img id="cameraFeed" alt="" style="display: none; width: 100%; margin-top: 8px; border-radius: 4px; background: #000;">
+        <br>
+        <button id="cameraView" class="secondary">View feed</button>
+        <a id="cameraSnapshot" href="/api/camera/snapshot" target="_blank"><button class="secondary" type="button">Snapshot</button></a>
+    </div>
+
+    <div class="card">
         <h2>Settings</h2>
         <label for="rotation">Rotation interval (seconds)</label>
         <input id="rotation" type="range" min="5" max="300" step="5">
@@ -233,7 +260,11 @@
             weatherLon: -57.3333,
             clockArt: 'ABSTRACT',
             calendarDatePattern: 'dd/MM',
-            kanjiList: 'joyo'
+            kanjiList: 'joyo',
+            cameraEnabled: false,
+            cameraFps: 10,
+            cameraQuality: 70,
+            cameraResolution: '640x480'
         };
 
         function iconIdField(target) {
@@ -270,6 +301,12 @@
             document.getElementById('calendarPattern').value = settings.calendarDatePattern || 'dd/MM';
             document.getElementById('iconTarget').value = iconTarget;
             document.getElementById('kanjiList').value = settings.kanjiList || 'joyo';
+            document.getElementById('cameraEnabled').checked = !!currentSettings.cameraEnabled;
+            document.getElementById('cameraResolution').value = currentSettings.cameraResolution;
+            document.getElementById('cameraFps').value = currentSettings.cameraFps;
+            document.getElementById('cameraFpsValue').textContent = currentSettings.cameraFps;
+            document.getElementById('cameraQuality').value = currentSettings.cameraQuality;
+            document.getElementById('cameraQualityValue').textContent = currentSettings.cameraQuality;
 
             renderFaces(faces);
             renderSelectedIcon(selected);
@@ -489,6 +526,85 @@
             load();
         });
 
+        async function saveCamera() {
+            const raw = await fetch(`${API}/settings`).then(r => r.json());
+            const settings = { ...DEFAULT_SETTINGS, ...raw };
+            settings.cameraEnabled = document.getElementById('cameraEnabled').checked;
+            settings.cameraResolution = document.getElementById('cameraResolution').value;
+            settings.cameraFps = parseInt(document.getElementById('cameraFps').value, 10);
+            settings.cameraQuality = parseInt(document.getElementById('cameraQuality').value, 10);
+            await fetch(`${API}/settings`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(settings)
+            });
+            currentSettings = settings;
+            if (!settings.cameraEnabled) stopCameraFeed();
+            setTimeout(refreshCameraStatus, 1500);
+        }
+
+        function stopCameraFeed() {
+            const img = document.getElementById('cameraFeed');
+            img.removeAttribute('src');
+            img.style.display = 'none';
+            document.getElementById('cameraView').textContent = 'View feed';
+        }
+
+        let lastCameraStatus = null;
+
+        function renderResolutions(supported) {
+            const select = document.getElementById('cameraResolution');
+            const wanted = [select.value, currentSettings?.cameraResolution].find(v => v);
+            const options = supported.includes(wanted) || !wanted ? supported : [wanted, ...supported];
+            if (Array.from(select.options).map(o => o.value).join() === options.join()) return;
+            select.innerHTML = options.map(r => `<option value="${r}">${r}</option>`).join('');
+            if (wanted) select.value = wanted;
+        }
+
+        async function refreshCameraStatus() {
+            if (document.hidden) return;
+            try {
+                const s = await fetch(`${API}/camera/status`).then(r => r.json());
+                lastCameraStatus = s;
+                renderResolutions(s.supportedResolutions);
+                let text;
+                if (s.thermalPaused) text = `Paused: battery at ${s.batteryTempC.toFixed(1)}°C (resumes below 40°C)`;
+                else if (!s.enabled) text = 'Camera is off';
+                else if (!s.permissionGranted) text = 'Waiting for camera permission on the device';
+                else if (!s.running) text = 'Camera is starting (the clock app must be in the foreground)';
+                else text = `Streaming ${s.width}x${s.height} (battery ${s.batteryTempC.toFixed(1)}°C)`;
+                document.getElementById('cameraStatus').textContent = text;
+            } catch (e) { /* ignore */ }
+        }
+
+        document.getElementById('cameraEnabled').addEventListener('change', saveCamera);
+        document.getElementById('cameraResolution').addEventListener('change', saveCamera);
+        ['Fps', 'Quality'].forEach(name => {
+            const input = document.getElementById('camera' + name);
+            input.addEventListener('input', () => {
+                document.getElementById('camera' + name + 'Value').textContent = input.value;
+            });
+            input.addEventListener('change', saveCamera);
+        });
+        document.getElementById('cameraFeed').addEventListener('error', () => {
+            if (!document.getElementById('cameraFeed').getAttribute('src')) return;
+            stopCameraFeed();
+            refreshCameraStatus();
+        });
+
+        document.getElementById('cameraView').addEventListener('click', async () => {
+            const img = document.getElementById('cameraFeed');
+            if (img.getAttribute('src')) {
+                stopCameraFeed();
+            } else {
+                await refreshCameraStatus();
+                if (!lastCameraStatus?.running) return;
+                img.src = `${API}/camera/stream?t=${Date.now()}`;
+                img.style.display = 'block';
+                document.getElementById('cameraView').textContent = 'Hide feed';
+            }
+        });
+
         document.getElementById('iconTarget').addEventListener('change', async () => {
             iconTarget = document.getElementById('iconTarget').value;
             const selected = await fetch(`${API}/icons/selected?target=${iconTarget}`).then(r => r.json());
@@ -531,6 +647,8 @@
         load();
         setInterval(updatePreview, 500);
         setInterval(refreshLive, 5000);
+        refreshCameraStatus();
+        setInterval(refreshCameraStatus, 3000);
     </script>
 </body>
 </html>

@@ -2,6 +2,7 @@ package com.example.relojandroid
 
 import android.app.Application
 import android.util.Log
+import com.example.relojandroid.camera.CameraStreamer
 import com.example.relojandroid.data.SettingsRepository
 import com.example.relojandroid.engine.FaceEngine
 import com.example.relojandroid.server.WebServer
@@ -21,6 +22,8 @@ class RelojApplication : Application() {
         private set
     lateinit var faceEngine: FaceEngine
         private set
+    lateinit var cameraStreamer: CameraStreamer
+        private set
     lateinit var webServer: WebServer
         private set
 
@@ -31,7 +34,8 @@ class RelojApplication : Application() {
         val iconRepository = AppModule.provideIconRepository(this)
         val faces = AppModule.provideFaces(iconRepository)
         faceEngine = FaceEngine(faces, settingsRepository.settings, applicationScope)
-        webServer = WebServer(this, settingsRepository, iconRepository, faces, faceEngine)
+        cameraStreamer = CameraStreamer(this, settingsRepository.settings, applicationScope)
+        webServer = WebServer(this, settingsRepository, iconRepository, faces, faceEngine, cameraStreamer)
 
         applicationScope.launch {
             try {

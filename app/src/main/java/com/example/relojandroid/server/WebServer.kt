@@ -2,6 +2,7 @@ package com.example.relojandroid.server
 
 import android.content.Context
 import androidx.compose.ui.graphics.Color
+import com.example.relojandroid.camera.CameraStreamer
 import com.example.relojandroid.data.IconRepository
 import com.example.relojandroid.data.LaMetricCatalogItem
 import com.example.relojandroid.data.LaMetricIcon
@@ -22,13 +23,17 @@ import io.ktor.server.plugins.statuspages.StatusPages
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondBytes
+import io.ktor.server.response.respondBytesWriter
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
 import kotlinx.coroutines.CancellationException
+import io.ktor.utils.io.writeFully
+import io.ktor.utils.io.writeStringUtf8
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.time.format.DateTimeFormatter
@@ -39,7 +44,8 @@ class WebServer(
     private val settingsRepository: SettingsRepository,
     private val iconRepository: IconRepository,
     private val faces: List<Face>,
-    private val faceEngine: FaceEngine
+    private val faceEngine: FaceEngine,
+    private val cameraStreamer: CameraStreamer
 ) {
     private var server: EmbeddedServer<*, *>? = null
 
@@ -81,6 +87,14 @@ class WebServer(
 
             post("/api/settings") {
                 val request = call.receive<Settings>()
+                val supported = cameraStreamer.status.value.supportedResolutions
+                if (supported.isNotEmpty() &&
+                    request.cameraResolution !in supported &&
+                    request.cameraResolution != settingsRepository.settings.first().cameraResolution
+                ) {
+                    call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Unsupported camera resolution: ${request.cameraResolution}"))
+                    return@post
+                }
                 val validatedPattern = validateDatePattern(request.calendarDatePattern)
                 settingsRepository.updateSettings(request.copy(calendarDatePattern = validatedPattern))
                 call.respond(mapOf("ok" to true))
@@ -121,6 +135,39 @@ class WebServer(
             }
 
             iconRoutes()
+            cameraRoutes()
+        }
+    }
+
+    private fun io.ktor.server.routing.Route.cameraRoutes() {
+        get("/api/camera/status") {
+            call.respond(cameraStreamer.status.value)
+        }
+
+        get("/api/camera/snapshot") {
+            val frame = withTimeoutOrNull(3000) { cameraStreamer.frames.first() }
+            if (frame == null) {
+                call.respond(HttpStatusCode.ServiceUnavailable, mapOf("error" to "Camera is not running"))
+            } else {
+                call.response.headers.append("Cache-Control", "no-store")
+                call.respondBytes(frame, ContentType.Image.JPEG)
+            }
+        }
+
+        get("/api/camera/stream") {
+            if (!cameraStreamer.status.value.running) {
+                call.respond(HttpStatusCode.ServiceUnavailable, mapOf("error" to "Camera is not running"))
+                return@get
+            }
+            call.response.headers.append("Cache-Control", "no-store")
+            call.respondBytesWriter(ContentType.parse("multipart/x-mixed-replace; boundary=frame")) {
+                cameraStreamer.frames.collect { frame ->
+                    writeStringUtf8("--frame\r\nContent-Type: image/jpeg\r\nContent-Length: ${frame.size}\r\n\r\n")
+                    writeFully(frame)
+                    writeStringUtf8("\r\n")
+                    flush()
+                }
+            }
         }
     }
 

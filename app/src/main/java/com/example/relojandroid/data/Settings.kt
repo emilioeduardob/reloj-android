@@ -21,5 +21,9 @@ data class Settings(
     val calendarIconId: String? = null,
     val calendarIconThumbnailPath: String? = null,
     val calendarDatePattern: String = "dd/MM",
-    val kanjiList: String = "joyo"
+    val kanjiList: String = "joyo",
+    val cameraEnabled: Boolean = false,
+    val cameraFps: Int = 10,
+    val cameraQuality: Int = 70,
+    val cameraResolution: String = "640x480"
 )
