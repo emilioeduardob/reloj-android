@@ -20,6 +20,11 @@ import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.plugins.statuspages.StatusPages
+import io.ktor.server.websocket.WebSockets
+import io.ktor.server.websocket.webSocket
+import io.ktor.websocket.CloseReason
+import io.ktor.websocket.Frame
+import io.ktor.websocket.close
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondBytes
@@ -30,11 +35,17 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.takeWhile
+import kotlinx.coroutines.launch
 import io.ktor.utils.io.writeFully
 import io.ktor.utils.io.writeStringUtf8
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -65,6 +76,7 @@ class WebServer(
         install(ContentNegotiation) {
             json(Json { encodeDefaults = true; ignoreUnknownKeys = true; isLenient = true })
         }
+        install(WebSockets)
         install(StatusPages) {
             exception<CancellationException> { _, cause ->
                 throw cause
@@ -151,6 +163,40 @@ class WebServer(
             } else {
                 call.response.headers.append("Cache-Control", "no-store")
                 call.respondBytes(frame, ContentType.Image.JPEG)
+            }
+        }
+
+        webSocket("/api/camera/h264") {
+            val h264 = cameraStreamer.h264
+            if (!h264.isReady()) {
+                close(CloseReason(CloseReason.Codes.TRY_AGAIN_LATER, "Camera is not running"))
+                return@webSocket
+            }
+            val init = withTimeoutOrNull(3000) { h264.init.filterNotNull().first() }
+            if (init == null) {
+                close(CloseReason(CloseReason.Codes.INTERNAL_ERROR, "Encoder did not start"))
+                return@webSocket
+            }
+            coroutineScope {
+                val sender = launch {
+                    var started = false
+                    h264.fragments.onSubscription {
+                        send(Frame.Text(Json.encodeToString(H264Info(init.codec, init.width, init.height, h264.rotationDegrees, h264.mirrored))))
+                        send(Frame.Binary(true, init.segment))
+                        h264.requestKeyFrame()
+                    }.takeWhile { it.generation == init.generation }.collect { fragment ->
+                        if (!started && !fragment.keyframe) return@collect
+                        started = true
+                        send(Frame.Binary(true, fragment.data))
+                    }
+                }
+                val watcher = launch {
+                    h264.generation.first { it != init.generation }
+                    close(CloseReason(CloseReason.Codes.TRY_AGAIN_LATER, "Stream restarted"))
+                }
+                for (ignored in incoming) { /* wait for the client to leave */ }
+                sender.cancel()
+                watcher.cancel()
             }
         }
 
@@ -343,6 +389,15 @@ data class FaceInfo(
     val id: String,
     val name: String,
     val enabled: Boolean
+)
+
+@Serializable
+data class H264Info(
+    val codec: String,
+    val width: Int,
+    val height: Int,
+    val rotation: Int,
+    val mirrored: Boolean
 )
 
 @Serializable
