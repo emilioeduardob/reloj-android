@@ -14,12 +14,14 @@ import android.os.BatteryManager
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.util.Range
 import android.util.Size
 import androidx.camera.camera2.interop.Camera2CameraInfo
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
+import androidx.camera.core.Preview
 import androidx.camera.core.AspectRatio
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
@@ -52,6 +54,7 @@ data class CameraStatus(
     val supportedResolutions: List<String> = emptyList(),
     val batteryTempC: Float = 0f,
     val thermalPaused: Boolean = false,
+    val h264Supported: Boolean = false,
     val width: Int = 0,
     val height: Int = 0
 )
@@ -67,7 +70,9 @@ class CameraStreamer(
     private val _frames = MutableSharedFlow<ByteArray>(replay = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val frames: SharedFlow<ByteArray> = _frames
 
-    private val _status = MutableStateFlow(CameraStatus())
+    val h264 = H264Stream()
+
+    private val _status = MutableStateFlow(CameraStatus(h264Supported = H264Stream.isSupported()))
     val status: StateFlow<CameraStatus> = _status
 
     @Volatile private var settings = Settings()
@@ -75,7 +80,7 @@ class CameraStreamer(
 
     private var owner: LifecycleOwner? = null
     private var provider: ProcessCameraProvider? = null
-    private var boundResolution: String? = null
+    private var boundConfig: Pair<String, Int>? = null
 
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = onBatteryChanged(intent)
@@ -154,7 +159,7 @@ class CameraStreamer(
             unbind()
             return
         }
-        if (boundResolution == s.cameraResolution && _status.value.running) return
+        if (boundConfig == configOf(s) && _status.value.running) return
 
         val future = ProcessCameraProvider.getInstance(context)
         future.addListener({
@@ -174,8 +179,15 @@ class CameraStreamer(
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build()
                 analysis.setAnalyzer(analysisExecutor, ::onImage)
-                cameraProvider.bindToLifecycle(owner ?: return@addListener, CameraSelector.DEFAULT_FRONT_CAMERA, analysis)
-                boundResolution = latest.cameraResolution
+                val preview = Preview.Builder()
+                    .setResolutionSelector(resolutionSelector)
+                    .setTargetFrameRate(Range(latest.cameraFps, latest.cameraFps))
+                    .build()
+                preview.setSurfaceProvider(ContextCompat.getMainExecutor(context)) { request ->
+                    h264.onSurfaceRequest(request, ContextCompat.getMainExecutor(context))
+                }
+                cameraProvider.bindToLifecycle(owner ?: return@addListener, CameraSelector.DEFAULT_FRONT_CAMERA, analysis, preview)
+                boundConfig = configOf(latest)
                 _status.update { it.copy(running = true) }
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to bind camera", e)
@@ -183,6 +195,8 @@ class CameraStreamer(
             }
         }, ContextCompat.getMainExecutor(context))
     }
+
+    private fun configOf(s: Settings) = s.cameraResolution to s.cameraFps
 
     private fun shouldRun(): Boolean {
         val currentOwner = owner ?: return false
@@ -192,7 +206,8 @@ class CameraStreamer(
 
     private fun unbind() {
         provider?.unbindAll()
-        boundResolution = null
+        h264.reset()
+        boundConfig = null
         _frames.resetReplayCache()
         _status.update { it.copy(running = false) }
     }
@@ -226,7 +241,8 @@ class CameraStreamer(
     companion object {
         private const val TAG = "CameraStreamer"
 
-        private const val MAX_STREAM_PIXELS = 1920 * 1080
+        // Preview + ImageAnalysis can only both run up to roughly the screen size on limited-level devices.
+        private const val MAX_STREAM_PIXELS = 1280 * 720
         const val PAUSE_AT_BATTERY_C = 42f
         const val RESUME_AT_BATTERY_C = 40f
 

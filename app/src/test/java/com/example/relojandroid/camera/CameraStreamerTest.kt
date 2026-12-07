@@ -42,10 +42,10 @@ class CameraStreamerTest {
     fun filterResolutionsKeepsSupportedRatiosUnderTheCapAndSortsDescending() {
         val sizes = listOf(
             Size(2560, 1920), Size(640, 480), Size(1920, 1080), Size(1280, 720),
-            Size(1920, 1440), Size(640, 480), Size(1600, 720), Size(1072, 1072), Size(352, 288)
+            Size(1920, 1440), Size(640, 480), Size(1600, 720), Size(1072, 1072), Size(352, 288), Size(960, 720)
         )
         assertEquals(
-            listOf("1920x1080", "1280x720", "640x480"),
+            listOf("1280x720", "960x720", "640x480"),
             CameraStreamer.filterResolutions(sizes)
         )
     }
