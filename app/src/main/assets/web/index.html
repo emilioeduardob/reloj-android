@@ -226,6 +226,16 @@
         let iconTotal = 0;
         let currentSettings = null;
 
+        const DEFAULT_SETTINGS = {
+            rotationSeconds: 10,
+            weatherCity: 'Asunción',
+            weatherLat: -25.2867,
+            weatherLon: -57.3333,
+            clockArt: 'ABSTRACT',
+            calendarDatePattern: 'dd/MM',
+            kanjiList: 'joyo'
+        };
+
         function iconIdField(target) {
             return target + 'IconId';
         }
@@ -247,7 +257,7 @@
                 fetch(`${API}/status`).then(r => r.json()),
                 fetch(`${API}/icons/selected?target=${iconTarget}`).then(r => r.json())
             ]);
-            currentSettings = settings;
+            currentSettings = { ...DEFAULT_SETTINGS, ...settings };
 
             document.getElementById('port').textContent = settings.serverPort;
             document.getElementById('currentFace').textContent = status.currentFaceName || status.currentFaceId || '-';
@@ -288,7 +298,8 @@
                 .filter(cb => cb.checked).map(cb => cb.dataset.id);
 
             try {
-                const settings = await fetch(`${API}/settings`).then(r => r.json());
+                const rawSettings = await fetch(`${API}/settings`).then(r => r.json());
+                const settings = { ...DEFAULT_SETTINGS, ...rawSettings };
                 settings.enabledFaces = enabled;
                 await fetch(`${API}/settings`, {
                     method: 'POST',
@@ -304,12 +315,12 @@
 
         async function refreshLive() {
             try {
-                const [settings, status, selected] = await Promise.all([
+                const [rawSettings, status, selected] = await Promise.all([
                     fetch(`${API}/settings`).then(r => r.json()),
                     fetch(`${API}/status`).then(r => r.json()),
                     fetch(`${API}/icons/selected?target=${iconTarget}`).then(r => r.json())
                 ]);
-                currentSettings = settings;
+                currentSettings = { ...DEFAULT_SETTINGS, ...rawSettings };
                 document.getElementById('currentFace').textContent = status.currentFaceName || status.currentFaceId || '-';
                 renderSelectedIcon(selected);
                 renderIconGridSelection();
@@ -457,7 +468,8 @@
             const enabled = Array.from(document.querySelectorAll('#faces input[type="checkbox"]'))
                 .filter(cb => cb.checked).map(cb => cb.dataset.id);
 
-            const settings = await fetch(`${API}/settings`).then(r => r.json());
+            const rawSettings = await fetch(`${API}/settings`).then(r => r.json());
+            const settings = { ...DEFAULT_SETTINGS, ...rawSettings };
             settings.enabledFaces = enabled;
             settings.rotationSeconds = parseInt(document.getElementById('rotation').value, 10);
             settings.weatherCity = document.getElementById('city').value;
