@@ -57,7 +57,7 @@ class WebServer(
 
     private fun Application.module() {
         install(ContentNegotiation) {
-            json(Json { ignoreUnknownKeys = true; isLenient = true })
+            json(Json { encodeDefaults = true; ignoreUnknownKeys = true; isLenient = true })
         }
         install(StatusPages) {
             exception<CancellationException> { _, cause ->
