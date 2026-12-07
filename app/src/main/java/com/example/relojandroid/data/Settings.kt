@@ -25,5 +25,9 @@ data class Settings(
     val cameraEnabled: Boolean = false,
     val cameraFps: Int = 10,
     val cameraQuality: Int = 70,
-    val cameraResolution: String = "640x480"
+    val cameraResolution: String = "640x480",
+    val rtspEnabled: Boolean = false,
+    val rtspPort: Int = 8554,
+    val rtspUser: String = "reloj",
+    val rtspPassword: String = ""
 )

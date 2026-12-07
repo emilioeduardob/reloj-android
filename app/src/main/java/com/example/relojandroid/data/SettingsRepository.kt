@@ -47,6 +47,10 @@ class SettingsRepository(private val context: Context) {
         val CAMERA_FPS = intPreferencesKey("camera_fps")
         val CAMERA_QUALITY = intPreferencesKey("camera_quality")
         val CAMERA_RESOLUTION = stringPreferencesKey("camera_resolution")
+        val RTSP_ENABLED = booleanPreferencesKey("rtsp_enabled")
+        val RTSP_PORT = intPreferencesKey("rtsp_port")
+        val RTSP_USER = stringPreferencesKey("rtsp_user")
+        val RTSP_PASSWORD = stringPreferencesKey("rtsp_password")
     }
 
     val settings: Flow<Settings> = context.dataStore.data.map { prefs ->
@@ -71,7 +75,11 @@ class SettingsRepository(private val context: Context) {
             cameraEnabled = prefs[Keys.CAMERA_ENABLED] ?: DEFAULT_SETTINGS.cameraEnabled,
             cameraFps = prefs[Keys.CAMERA_FPS] ?: DEFAULT_SETTINGS.cameraFps,
             cameraQuality = prefs[Keys.CAMERA_QUALITY] ?: DEFAULT_SETTINGS.cameraQuality,
-            cameraResolution = prefs[Keys.CAMERA_RESOLUTION] ?: DEFAULT_SETTINGS.cameraResolution
+            cameraResolution = prefs[Keys.CAMERA_RESOLUTION] ?: DEFAULT_SETTINGS.cameraResolution,
+            rtspEnabled = prefs[Keys.RTSP_ENABLED] ?: DEFAULT_SETTINGS.rtspEnabled,
+            rtspPort = prefs[Keys.RTSP_PORT] ?: DEFAULT_SETTINGS.rtspPort,
+            rtspUser = prefs[Keys.RTSP_USER] ?: DEFAULT_SETTINGS.rtspUser,
+            rtspPassword = prefs[Keys.RTSP_PASSWORD] ?: DEFAULT_SETTINGS.rtspPassword
         )
     }
 
@@ -98,6 +106,10 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.CAMERA_FPS] = settings.cameraFps.coerceIn(1, 30)
             prefs[Keys.CAMERA_QUALITY] = settings.cameraQuality.coerceIn(10, 100)
             prefs[Keys.CAMERA_RESOLUTION] = settings.cameraResolution
+            prefs[Keys.RTSP_ENABLED] = settings.rtspEnabled
+            prefs[Keys.RTSP_PORT] = settings.rtspPort.coerceIn(1024, 65535)
+            prefs[Keys.RTSP_USER] = settings.rtspUser.trim().ifEmpty { DEFAULT_SETTINGS.rtspUser }
+            prefs[Keys.RTSP_PASSWORD] = settings.rtspPassword
         }
     }
 

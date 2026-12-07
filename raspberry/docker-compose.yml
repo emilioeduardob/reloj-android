@@ -1,0 +1,23 @@
+services:
+  frigate:
+    container_name: frigate
+    image: ghcr.io/blakeblackshear/frigate:${FRIGATE_VERSION:-0.15.2}
+    restart: unless-stopped
+    shm_size: 256mb
+    stop_grace_period: 30s
+    env_file: .env
+    environment:
+      # Frigate substitutes {FRIGATE_*} placeholders in config.yml, so credentials stay out of it.
+      FRIGATE_PHONE_IP: ${PHONE_IP}
+      FRIGATE_RTSP_PORT: ${RTSP_PORT:-8554}
+      FRIGATE_RTSP_USER: ${RTSP_USER}
+      FRIGATE_RTSP_PASSWORD: ${RTSP_PASSWORD}
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - ./config:/config
+      - ${STORAGE_PATH:-/mnt/frigate}:/media/frigate
+    tmpfs:
+      - /tmp/cache:size=500000000
+    ports:
+      - "8971:8971"          # web UI (authenticated)
+      - "127.0.0.1:5000:5000" # internal API, no auth: local only

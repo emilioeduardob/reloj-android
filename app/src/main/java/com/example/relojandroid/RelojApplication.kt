@@ -3,6 +3,8 @@ package com.example.relojandroid
 import android.app.Application
 import android.util.Log
 import com.example.relojandroid.camera.CameraStreamer
+import com.example.relojandroid.camera.RtspConfig
+import com.example.relojandroid.camera.RtspServer
 import com.example.relojandroid.data.SettingsRepository
 import com.example.relojandroid.engine.FaceEngine
 import com.example.relojandroid.server.WebServer
@@ -24,6 +26,8 @@ class RelojApplication : Application() {
         private set
     lateinit var cameraStreamer: CameraStreamer
         private set
+    lateinit var rtspServer: RtspServer
+        private set
     lateinit var webServer: WebServer
         private set
 
@@ -35,7 +39,8 @@ class RelojApplication : Application() {
         val faces = AppModule.provideFaces(iconRepository)
         faceEngine = FaceEngine(faces, settingsRepository.settings, applicationScope)
         cameraStreamer = CameraStreamer(this, settingsRepository.settings, applicationScope)
-        webServer = WebServer(this, settingsRepository, iconRepository, faces, faceEngine, cameraStreamer)
+        rtspServer = RtspServer(cameraStreamer.h264, applicationScope)
+        webServer = WebServer(this, settingsRepository, iconRepository, faces, faceEngine, cameraStreamer, rtspServer)
 
         applicationScope.launch {
             try {
@@ -56,6 +61,13 @@ class RelojApplication : Application() {
                     Log.e(TAG, "Failed to start web server on port $port", e)
                 }
             }
+            .launchIn(applicationScope)
+
+        // The RTSP server follows its settings; it never listens without credentials.
+        settingsRepository.settings
+            .map { if (it.rtspEnabled) RtspConfig(it.rtspPort, it.rtspUser, it.rtspPassword) else null }
+            .distinctUntilChanged()
+            .onEach { config -> if (config != null) rtspServer.start(config) else rtspServer.stop() }
             .launchIn(applicationScope)
     }
 

@@ -3,6 +3,7 @@ package com.example.relojandroid.server
 import android.content.Context
 import androidx.compose.ui.graphics.Color
 import com.example.relojandroid.camera.CameraStreamer
+import com.example.relojandroid.camera.RtspServer
 import com.example.relojandroid.data.IconRepository
 import com.example.relojandroid.data.LaMetricCatalogItem
 import com.example.relojandroid.data.LaMetricIcon
@@ -56,7 +57,8 @@ class WebServer(
     private val iconRepository: IconRepository,
     private val faces: List<Face>,
     private val faceEngine: FaceEngine,
-    private val cameraStreamer: CameraStreamer
+    private val cameraStreamer: CameraStreamer,
+    private val rtspServer: RtspServer
 ) {
     private var server: EmbeddedServer<*, *>? = null
 
@@ -107,6 +109,10 @@ class WebServer(
                     call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Unsupported camera resolution: ${request.cameraResolution}"))
                     return@post
                 }
+                if (request.rtspEnabled && request.rtspPassword.isBlank()) {
+                    call.respond(HttpStatusCode.BadRequest, mapOf("error" to "RTSP needs a password"))
+                    return@post
+                }
                 val validatedPattern = validateDatePattern(request.calendarDatePattern)
                 settingsRepository.updateSettings(request.copy(calendarDatePattern = validatedPattern))
                 call.respond(mapOf("ok" to true))
@@ -154,6 +160,11 @@ class WebServer(
     private fun io.ktor.server.routing.Route.cameraRoutes() {
         get("/api/camera/status") {
             call.respond(cameraStreamer.status.value)
+        }
+
+        get("/api/camera/rtsp") {
+            val s = settingsRepository.settings.first()
+            call.respond(RtspStatus(rtspServer.running.value, s.rtspPort, rtspServer.playing.value))
         }
 
         get("/api/camera/snapshot") {
@@ -463,3 +474,6 @@ private fun LaMetricIcon.toApiModel(thumbnailPath: String = ""): IconInfo = Icon
     category = "",
     thumbnailPath = thumbnailPath
 )
+
+@kotlinx.serialization.Serializable
+private data class RtspStatus(val running: Boolean, val port: Int, val clients: Int)
