@@ -54,4 +54,12 @@ class CameraStreamerTest {
     fun filterResolutionsReturnsEmptyWhenNoSizes() {
         assertEquals(emptyList<String>(), CameraStreamer.filterResolutions(emptyList()))
     }
+
+    @Test
+    fun thermalPauseHasHysteresis() {
+        assertEquals(false, CameraStreamer.nextThermalPaused(false, 41.9f))
+        assertEquals(true, CameraStreamer.nextThermalPaused(false, 42f))
+        assertEquals(true, CameraStreamer.nextThermalPaused(true, 41f))
+        assertEquals(false, CameraStreamer.nextThermalPaused(true, 40f))
+    }
 }

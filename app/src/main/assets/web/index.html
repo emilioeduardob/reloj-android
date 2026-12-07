@@ -565,10 +565,11 @@
                 const s = await fetch(`${API}/camera/status`).then(r => r.json());
                 renderResolutions(s.supportedResolutions);
                 let text;
-                if (!s.enabled) text = 'Camera is off';
+                if (s.thermalPaused) text = `Paused: battery at ${s.batteryTempC.toFixed(1)}°C (resumes below 40°C)`;
+                else if (!s.enabled) text = 'Camera is off';
                 else if (!s.permissionGranted) text = 'Waiting for camera permission on the device';
                 else if (!s.running) text = 'Camera is starting (the clock app must be in the foreground)';
-                else text = `Streaming ${s.width}x${s.height}`;
+                else text = `Streaming ${s.width}x${s.height} (battery ${s.batteryTempC.toFixed(1)}°C)`;
                 document.getElementById('cameraStatus').textContent = text;
             } catch (e) { /* ignore */ }
         }

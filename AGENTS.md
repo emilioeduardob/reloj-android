@@ -122,4 +122,7 @@ app/src/main/assets/web/index.html  # Config panel served at /
 - `GET /api/camera/status` lists `supportedResolutions` (YUV sizes of the front camera,
   4:3 or 16:9, up to 1920x1080). The panel fills its selector from it and
   `POST /api/settings` rejects other `cameraResolution` values.
+- The camera pauses when the battery reaches 42 °C and resumes below 40 °C
+  (`CameraStreamer.nextThermalPaused`); `/api/camera/status` reports
+  `batteryTempC` and `thermalPaused`.
 - There is no authentication: the feed is visible to anyone on the LAN.

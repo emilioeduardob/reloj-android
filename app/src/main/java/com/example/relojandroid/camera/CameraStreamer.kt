@@ -1,12 +1,16 @@
 package com.example.relojandroid.camera
 
 import android.Manifest
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.ImageFormat
 import android.graphics.Matrix
 import android.hardware.camera2.CameraCharacteristics
+import android.os.BatteryManager
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -46,6 +50,8 @@ data class CameraStatus(
     val permissionGranted: Boolean = false,
     val running: Boolean = false,
     val supportedResolutions: List<String> = emptyList(),
+    val batteryTempC: Float = 0f,
+    val thermalPaused: Boolean = false,
     val width: Int = 0,
     val height: Int = 0
 )
@@ -71,12 +77,32 @@ class CameraStreamer(
     private var provider: ProcessCameraProvider? = null
     private var boundResolution: String? = null
 
+    private val batteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = onBatteryChanged(intent)
+    }
+
     init {
         loadSupportedResolutions()
+        ContextCompat.registerReceiver(
+            context, batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED
+        )?.let(::onBatteryChanged)
         settings.onEach {
             this.settings = it
             refresh()
         }.launchIn(scope)
+    }
+
+    private fun onBatteryChanged(intent: Intent) {
+        val raw = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
+        if (raw == Int.MIN_VALUE) return
+        val tempC = raw / 10f
+        val paused = nextThermalPaused(_status.value.thermalPaused, tempC)
+        val changed = paused != _status.value.thermalPaused
+        _status.update { it.copy(batteryTempC = tempC, thermalPaused = paused) }
+        if (changed) {
+            Log.w(TAG, if (paused) "Battery at $tempC C, pausing camera" else "Battery cooled to $tempC C, resuming camera")
+            refresh()
+        }
     }
 
     @OptIn(ExperimentalCamera2Interop::class)
@@ -160,7 +186,7 @@ class CameraStreamer(
 
     private fun shouldRun(): Boolean {
         val currentOwner = owner ?: return false
-        return settings.cameraEnabled && hasPermission() &&
+        return settings.cameraEnabled && !_status.value.thermalPaused && hasPermission() &&
             currentOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
     }
 
@@ -201,6 +227,14 @@ class CameraStreamer(
         private const val TAG = "CameraStreamer"
 
         private const val MAX_STREAM_PIXELS = 1920 * 1080
+        const val PAUSE_AT_BATTERY_C = 42f
+        const val RESUME_AT_BATTERY_C = 40f
+
+        fun nextThermalPaused(paused: Boolean, tempC: Float): Boolean = when {
+            tempC >= PAUSE_AT_BATTERY_C -> true
+            tempC <= RESUME_AT_BATTERY_C -> false
+            else -> paused
+        }
 
         private fun isRatio(size: Size, w: Int, h: Int) = size.width * h == size.height * w
 
