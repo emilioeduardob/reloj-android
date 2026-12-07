@@ -550,6 +550,8 @@
             document.getElementById('cameraView').textContent = 'View feed';
         }
 
+        let lastCameraStatus = null;
+
         function renderResolutions(supported) {
             const select = document.getElementById('cameraResolution');
             const wanted = [select.value, currentSettings?.cameraResolution].find(v => v);
@@ -563,6 +565,7 @@
             if (document.hidden) return;
             try {
                 const s = await fetch(`${API}/camera/status`).then(r => r.json());
+                lastCameraStatus = s;
                 renderResolutions(s.supportedResolutions);
                 let text;
                 if (s.thermalPaused) text = `Paused: battery at ${s.batteryTempC.toFixed(1)}°C (resumes below 40°C)`;
@@ -583,11 +586,19 @@
             });
             input.addEventListener('change', saveCamera);
         });
-        document.getElementById('cameraView').addEventListener('click', () => {
+        document.getElementById('cameraFeed').addEventListener('error', () => {
+            if (!document.getElementById('cameraFeed').getAttribute('src')) return;
+            stopCameraFeed();
+            refreshCameraStatus();
+        });
+
+        document.getElementById('cameraView').addEventListener('click', async () => {
             const img = document.getElementById('cameraFeed');
             if (img.getAttribute('src')) {
                 stopCameraFeed();
             } else {
+                await refreshCameraStatus();
+                if (!lastCameraStatus?.running) return;
                 img.src = `${API}/camera/stream?t=${Date.now()}`;
                 img.style.display = 'block';
                 document.getElementById('cameraView').textContent = 'Hide feed';

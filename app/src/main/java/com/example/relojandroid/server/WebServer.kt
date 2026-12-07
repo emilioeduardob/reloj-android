@@ -155,6 +155,10 @@ class WebServer(
         }
 
         get("/api/camera/stream") {
+            if (!cameraStreamer.status.value.running) {
+                call.respond(HttpStatusCode.ServiceUnavailable, mapOf("error" to "Camera is not running"))
+                return@get
+            }
             call.response.headers.append("Cache-Control", "no-store")
             call.respondBytesWriter(ContentType.parse("multipart/x-mixed-replace; boundary=frame")) {
                 cameraStreamer.frames.collect { frame ->
