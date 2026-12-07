@@ -87,6 +87,14 @@ class WebServer(
 
             post("/api/settings") {
                 val request = call.receive<Settings>()
+                val supported = cameraStreamer.status.value.supportedResolutions
+                if (supported.isNotEmpty() &&
+                    request.cameraResolution !in supported &&
+                    request.cameraResolution != settingsRepository.settings.first().cameraResolution
+                ) {
+                    call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Unsupported camera resolution: ${request.cameraResolution}"))
+                    return@post
+                }
                 val validatedPattern = validateDatePattern(request.calendarDatePattern)
                 settingsRepository.updateSettings(request.copy(calendarDatePattern = validatedPattern))
                 call.respond(mapOf("ok" to true))

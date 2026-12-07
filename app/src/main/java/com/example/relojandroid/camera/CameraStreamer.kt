@@ -4,14 +4,20 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.ImageFormat
 import android.graphics.Matrix
+import android.hardware.camera2.CameraCharacteristics
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.util.Size
+import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
+import androidx.camera.core.AspectRatio
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -39,6 +45,7 @@ data class CameraStatus(
     val enabled: Boolean = false,
     val permissionGranted: Boolean = false,
     val running: Boolean = false,
+    val supportedResolutions: List<String> = emptyList(),
     val width: Int = 0,
     val height: Int = 0
 )
@@ -65,10 +72,29 @@ class CameraStreamer(
     private var boundResolution: String? = null
 
     init {
+        loadSupportedResolutions()
         settings.onEach {
             this.settings = it
             refresh()
         }.launchIn(scope)
+    }
+
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun loadSupportedResolutions() {
+        val future = ProcessCameraProvider.getInstance(context)
+        future.addListener({
+            try {
+                val frontCamera = CameraSelector.DEFAULT_FRONT_CAMERA.filter(future.get().availableCameraInfos).firstOrNull()
+                val sizes = frontCamera?.let {
+                    Camera2CameraInfo.from(it)
+                        .getCameraCharacteristic(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                        ?.getOutputSizes(ImageFormat.YUV_420_888)
+                }
+                _status.update { it.copy(supportedResolutions = filterResolutions(sizes?.toList().orEmpty())) }
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to query supported resolutions", e)
+            }
+        }, ContextCompat.getMainExecutor(context))
     }
 
     fun attach(lifecycleOwner: LifecycleOwner) {
@@ -112,14 +138,13 @@ class CameraStreamer(
                 val latest = settings
                 if (!shouldRun()) return@addListener
                 cameraProvider.unbindAll()
+                val size = parseResolution(latest.cameraResolution)
+                val resolutionSelector = ResolutionSelector.Builder()
+                    .setAspectRatioStrategy(AspectRatioStrategy(aspectRatioFor(size), AspectRatioStrategy.FALLBACK_RULE_AUTO))
+                    .setResolutionStrategy(ResolutionStrategy(size, ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER))
+                    .build()
                 val analysis = ImageAnalysis.Builder()
-                    .setResolutionSelector(
-                        ResolutionSelector.Builder()
-                            .setResolutionStrategy(
-                                ResolutionStrategy(parseResolution(latest.cameraResolution), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)
-                            )
-                            .build()
-                    )
+                    .setResolutionSelector(resolutionSelector)
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build()
                 analysis.setAnalyzer(analysisExecutor, ::onImage)
@@ -174,6 +199,20 @@ class CameraStreamer(
 
     companion object {
         private const val TAG = "CameraStreamer"
+
+        private const val MAX_STREAM_PIXELS = 1920 * 1080
+
+        private fun isRatio(size: Size, w: Int, h: Int) = size.width * h == size.height * w
+
+        // CameraX only honors an exact size when its aspect ratio is 4:3 or 16:9.
+        fun aspectRatioFor(size: Size): Int =
+            if (isRatio(size, 16, 9)) AspectRatio.RATIO_16_9 else AspectRatio.RATIO_4_3
+
+        fun filterResolutions(sizes: List<Size>, maxPixels: Int = MAX_STREAM_PIXELS): List<String> =
+            sizes.filter { it.width * it.height <= maxPixels && (isRatio(it, 4, 3) || isRatio(it, 16, 9)) }
+                .distinct()
+                .sortedWith(compareByDescending<Size> { it.width * it.height }.thenByDescending { it.width })
+                .map { "${it.width}x${it.height}" }
 
         fun parseResolution(value: String): Size {
             val parts = value.lowercase().split("x")

@@ -181,11 +181,7 @@
         <div class="status" id="cameraStatus">-</div>
 
         <label for="cameraResolution">Resolution</label>
-        <select id="cameraResolution">
-            <option value="320x240">320x240</option>
-            <option value="640x480">640x480</option>
-            <option value="1280x720">1280x720</option>
-        </select>
+        <select id="cameraResolution"></select>
 
         <label for="cameraFps">Frames per second: <span id="cameraFpsValue">10</span></label>
         <input id="cameraFps" type="range" min="1" max="30" step="1">
@@ -554,10 +550,20 @@
             document.getElementById('cameraView').textContent = 'View feed';
         }
 
+        function renderResolutions(supported) {
+            const select = document.getElementById('cameraResolution');
+            const wanted = [select.value, currentSettings?.cameraResolution].find(v => v);
+            const options = supported.includes(wanted) || !wanted ? supported : [wanted, ...supported];
+            if (Array.from(select.options).map(o => o.value).join() === options.join()) return;
+            select.innerHTML = options.map(r => `<option value="${r}">${r}</option>`).join('');
+            if (wanted) select.value = wanted;
+        }
+
         async function refreshCameraStatus() {
             if (document.hidden) return;
             try {
                 const s = await fetch(`${API}/camera/status`).then(r => r.json());
+                renderResolutions(s.supportedResolutions);
                 let text;
                 if (!s.enabled) text = 'Camera is off';
                 else if (!s.permissionGranted) text = 'Waiting for camera permission on the device';

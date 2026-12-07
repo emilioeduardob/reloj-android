@@ -119,4 +119,7 @@ app/src/main/assets/web/index.html  # Config panel served at /
   from `MainActivity` when the setting is turned on.
 - Routes: `GET /api/camera/stream` (MJPEG, `multipart/x-mixed-replace`),
   `GET /api/camera/snapshot` (single JPEG), `GET /api/camera/status`.
+- `GET /api/camera/status` lists `supportedResolutions` (YUV sizes of the front camera,
+  4:3 or 16:9, up to 1920x1080). The panel fills its selector from it and
+  `POST /api/settings` rejects other `cameraResolution` values.
 - There is no authentication: the feed is visible to anyone on the LAN.

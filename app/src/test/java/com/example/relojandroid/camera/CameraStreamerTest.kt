@@ -2,6 +2,7 @@ package com.example.relojandroid.camera
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.Size
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,5 +36,22 @@ class CameraStreamerTest {
         val decoded = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)
         assertEquals(40, decoded.width)
         assertEquals(20, decoded.height)
+    }
+
+    @Test
+    fun filterResolutionsKeepsSupportedRatiosUnderTheCapAndSortsDescending() {
+        val sizes = listOf(
+            Size(2560, 1920), Size(640, 480), Size(1920, 1080), Size(1280, 720),
+            Size(1920, 1440), Size(640, 480), Size(1600, 720), Size(1072, 1072), Size(352, 288)
+        )
+        assertEquals(
+            listOf("1920x1080", "1280x720", "640x480"),
+            CameraStreamer.filterResolutions(sizes)
+        )
+    }
+
+    @Test
+    fun filterResolutionsReturnsEmptyWhenNoSizes() {
+        assertEquals(emptyList<String>(), CameraStreamer.filterResolutions(emptyList()))
     }
 }
