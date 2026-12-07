@@ -1,0 +1,48 @@
+# Rendered by install.sh into config/config.yml (only ${...} variables are substituted here;
+# {FRIGATE_*} placeholders are resolved by Frigate from the container environment).
+mqtt:
+  enabled: false
+
+detectors:
+  cpu1:
+    type: cpu
+    num_threads: 3
+
+cameras:
+  phone:
+    ffmpeg:
+      inputs:
+        - path: rtsp://{FRIGATE_RTSP_USER}:{FRIGATE_RTSP_PASSWORD}@{FRIGATE_PHONE_IP}:{FRIGATE_RTSP_PORT}/live
+          input_args: preset-rtsp-generic   # forces RTP over TCP, which is what the phone serves
+          roles:
+            - detect
+            - record
+    detect:
+      enabled: true
+      width: ${DETECT_WIDTH}
+      height: ${DETECT_HEIGHT}
+      fps: 5
+
+objects:
+  track:
+    - person
+
+# Only keep footage around people / motion, copied from the phone's H.264 without re-encoding.
+record:
+  enabled: true
+  retain:
+    days: 0
+    mode: all
+  alerts:
+    retain:
+      days: ${RETENTION_DAYS}
+      mode: motion
+  detections:
+    retain:
+      days: ${RETENTION_DAYS}
+      mode: motion
+
+snapshots:
+  enabled: true
+  retain:
+    default: ${RETENTION_DAYS}

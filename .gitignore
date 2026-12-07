@@ -35,3 +35,8 @@ captures/
 # Keystore files
 *.jks
 *.keystore
+
+# Raspberry installer secrets and generated config
+raspberry/.env
+raspberry/config/config.yml
+raspberry/config/*.db*
