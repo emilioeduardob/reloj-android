@@ -190,7 +190,13 @@
         <input id="cameraQuality" type="range" min="10" max="100" step="5">
 
         <br>
+        <label for="cameraFormat">Stream format</label>
+        <select id="cameraFormat">
+            <option value="h264">H.264 (efficient)</option>
+            <option value="mjpeg">MJPEG (compatible)</option>
+        </select>
         <img id="cameraFeed" alt="" style="display: none; width: 100%; margin-top: 8px; border-radius: 4px; background: #000;">
+        <video id="cameraVideo" muted autoplay playsinline style="display: none; width: 100%; margin-top: 8px; border-radius: 4px; background: #000;"></video>
         <br>
         <button id="cameraView" class="secondary">View feed</button>
         <a id="cameraSnapshot" href="/api/camera/snapshot" target="_blank"><button class="secondary" type="button">Snapshot</button></a>
@@ -547,10 +553,130 @@
             const img = document.getElementById('cameraFeed');
             img.removeAttribute('src');
             img.style.display = 'none';
+            stopH264();
             document.getElementById('cameraView').textContent = 'View feed';
         }
 
+        let h264Session = null;
+
+        function h264Available() {
+            return !!window.MediaSource && lastCameraStatus?.h264Supported;
+        }
+
+        function stopH264() {
+            const video = document.getElementById('cameraVideo');
+            const session = h264Session;
+            h264Session = null;
+            if (session) {
+                session.closed = true;
+                if (session.ws) session.ws.close();
+                if (session.url) URL.revokeObjectURL(session.url);
+            }
+            video.removeAttribute('src');
+            video.load();
+            video.style.display = 'none';
+        }
+
+        function startH264() {
+            const video = document.getElementById('cameraVideo');
+            const session = { closed: false, ws: null, url: null, sb: null, ms: null, queue: [], retries: 0 };
+            h264Session = session;
+            video.style.display = 'block';
+            document.getElementById('cameraView').textContent = 'Hide feed';
+
+            function pump() {
+                const { sb, ms, queue } = session;
+                if (!sb || sb.updating || !queue.length || ms.readyState !== 'open') return;
+                try {
+                    sb.appendBuffer(queue.shift());
+                } catch (e) {
+                    if (e.name === 'QuotaExceededError' && video.buffered.length) {
+                        sb.remove(video.buffered.start(0), Math.max(video.currentTime - 1, video.buffered.start(0)));
+                    }
+                }
+            }
+
+            function onUpdateEnd() {
+                const sb = session.sb;
+                if (sb.updating) return;
+                if (video.buffered.length) {
+                    const start = video.buffered.start(0);
+                    const end = video.buffered.end(video.buffered.length - 1);
+                    if (video.paused) video.play().catch(() => {});
+                    if (end - video.currentTime > 0.5) video.currentTime = end - 0.1;
+                    if (video.currentTime - start > 5) { sb.remove(start, video.currentTime - 2); return; }
+                }
+                pump();
+            }
+
+            function setup(meta) {
+                const mime = `video/mp4; codecs="${meta.codec}"`;
+                if (!MediaSource.isTypeSupported(mime)) { fallbackToMjpeg(); return; }
+                session.ms = new MediaSource();
+                if (session.url) URL.revokeObjectURL(session.url);
+                session.url = URL.createObjectURL(session.ms);
+                video.src = session.url;
+                video.style.transform = `scaleX(${meta.mirrored ? -1 : 1}) rotate(${meta.rotation}deg)`;
+                session.queue = [];
+                session.ms.addEventListener('sourceopen', () => {
+                    if (session.sb) return;
+                    session.sb = session.ms.addSourceBuffer(mime);
+                    session.sb.mode = 'sequence';
+                    session.sb.addEventListener('updateend', onUpdateEnd);
+                    pump();
+                }, { once: true });
+            }
+
+            function connect() {
+                if (session.closed) return;
+                const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${API}/camera/h264`);
+                ws.binaryType = 'arraybuffer';
+                session.ws = ws;
+                session.sb = null;
+                ws.onmessage = ev => {
+                    session.retries = 0;
+                    if (typeof ev.data === 'string') setup(JSON.parse(ev.data));
+                    else { session.queue.push(ev.data); pump(); }
+                };
+                ws.onclose = async () => {
+                    if (session.closed) return;
+                    await refreshCameraStatus();
+                    if (session.closed) return;
+                    if (++session.retries > 5 || !lastCameraStatus?.running) { stopCameraFeed(); return; }
+                    setTimeout(connect, 1000);
+                };
+            }
+
+            function fallbackToMjpeg() {
+                stopCameraFeed();
+                document.getElementById('cameraFormat').value = 'mjpeg';
+                startMjpeg();
+            }
+
+            connect();
+        }
+
+        function startMjpeg() {
+            const img = document.getElementById('cameraFeed');
+            img.src = `${API}/camera/stream?t=${Date.now()}`;
+            img.style.display = 'block';
+            document.getElementById('cameraView').textContent = 'Hide feed';
+        }
+
+        function cameraFeedActive() {
+            return !!h264Session || !!document.getElementById('cameraFeed').getAttribute('src');
+        }
+
         let lastCameraStatus = null;
+
+        (() => {
+            const format = document.getElementById('cameraFormat');
+            format.value = localStorage.getItem('cameraFormat') || 'h264';
+            format.addEventListener('change', () => {
+                localStorage.setItem('cameraFormat', format.value);
+                if (cameraFeedActive()) { stopCameraFeed(); document.getElementById('cameraView').click(); }
+            });
+        })();
 
         function renderResolutions(supported) {
             const select = document.getElementById('cameraResolution');
@@ -572,7 +698,7 @@
                 else if (!s.enabled) text = 'Camera is off';
                 else if (!s.permissionGranted) text = 'Waiting for camera permission on the device';
                 else if (!s.running) text = 'Camera is starting (the clock app must be in the foreground)';
-                else text = `Streaming ${s.width}x${s.height} (battery ${s.batteryTempC.toFixed(1)}°C)`;
+                else text = `Streaming${s.width ? ` ${s.width}x${s.height}` : ''} (battery ${s.batteryTempC.toFixed(1)}°C)`;
                 document.getElementById('cameraStatus').textContent = text;
             } catch (e) { /* ignore */ }
         }
@@ -593,16 +719,14 @@
         });
 
         document.getElementById('cameraView').addEventListener('click', async () => {
-            const img = document.getElementById('cameraFeed');
-            if (img.getAttribute('src')) {
+            if (cameraFeedActive()) {
                 stopCameraFeed();
-            } else {
-                await refreshCameraStatus();
-                if (!lastCameraStatus?.running) return;
-                img.src = `${API}/camera/stream?t=${Date.now()}`;
-                img.style.display = 'block';
-                document.getElementById('cameraView').textContent = 'Hide feed';
+                return;
             }
+            await refreshCameraStatus();
+            if (!lastCameraStatus?.running) return;
+            if (document.getElementById('cameraFormat').value === 'h264' && h264Available()) startH264();
+            else startMjpeg();
         });
 
         document.getElementById('iconTarget').addEventListener('change', async () => {

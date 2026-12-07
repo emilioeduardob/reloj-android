@@ -120,8 +120,14 @@ app/src/main/assets/web/index.html  # Config panel served at /
 - Routes: `GET /api/camera/stream` (MJPEG, `multipart/x-mixed-replace`),
   `GET /api/camera/snapshot` (single JPEG), `GET /api/camera/status`.
 - `GET /api/camera/status` lists `supportedResolutions` (YUV sizes of the front camera,
-  4:3 or 16:9, up to 1920x1080). The panel fills its selector from it and
+  4:3 or 16:9, up to 1280x720). The panel fills its selector from it and
   `POST /api/settings` rejects other `cameraResolution` values.
+- `WS /api/camera/h264` streams H.264 (hardware `MediaCodec`, fed directly from a CameraX
+  `Preview` surface) as fragmented MP4: a JSON text message with the codec string, then the
+  init segment, then one `moof+mdat` per frame starting at a keyframe. The panel plays it
+  with MSE in a `<video>`. The encoder lives while the camera is bound (the camera sizes its
+  stream from the encoder's surface), but frames are only muxed while a client is connected.
+  Muxing lives in `Fmp4.kt`; the encoder in `H264Stream.kt`.
 - The camera pauses when the battery reaches 42 °C and resumes below 40 °C
   (`CameraStreamer.nextThermalPaused`); `/api/camera/status` reports
   `batteryTempC` and `thermalPaused`.
