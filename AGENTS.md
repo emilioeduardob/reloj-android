@@ -36,7 +36,12 @@ app/src/main/java/com/example/relojandroid/
 │   ├── LaMetricIcon.kt          # LaMetric icon data models
 │   └── LaMetricIconApi.kt       # LaMetric icon catalog client
 ├── camera/
-│   └── CameraStreamer.kt        # CameraX front camera -> JPEG frames (SharedFlow)
+│   ├── CameraStreamer.kt        # CameraX front camera -> JPEG frames (SharedFlow)
+│   ├── H264Stream.kt            # MediaCodec encoder: fMP4 fragments + raw samples (flows)
+│   ├── Fmp4.kt                  # Minimal fMP4 muxer + NAL helpers
+│   ├── RtpH264Packetizer.kt     # RFC 6184 packetizer (single NAL + FU-A)
+│   ├── RtspProtocol.kt          # RTSP parsing, Digest/Basic auth, SDP (pure, tested)
+│   └── RtspServer.kt            # RTSP server, RTP interleaved over TCP
 ├── engine/
 │   ├── PixelMatrix.kt           # Virtual LED grid (default 37×8)
 │   ├── PixelFont.kt             # 3×5 / 5×7 pixel font extensions
@@ -131,4 +136,12 @@ app/src/main/assets/web/index.html  # Config panel served at /
 - The camera pauses when the battery reaches 42 °C and resumes below 40 °C
   (`CameraStreamer.nextThermalPaused`); `/api/camera/status` reports
   `batteryTempC` and `thermalPaused`.
-- There is no authentication: the feed is visible to anyone on the LAN.
+- `rtsp://<phone>:8554/live` (`RtspServer`) republishes the same encoder for NVRs such as
+  Frigate (see `raspberry/`). It is off by default, needs a username and password
+  (`Settings.rtspUser`/`rtspPassword`, Digest or Basic, no password = server does not
+  start) and only offers RTP interleaved over TCP (UDP -> `461`). `H264Stream.samples`
+  carries raw NAL units + PTS for it; like the fMP4 flow it is only filled while subscribed.
+  `GET /api/camera/rtsp` reports `running`, `port` and `clients`.
+- The web panel and MJPEG/WebSocket feeds have no authentication: they are visible to
+  anyone on the LAN. Only RTSP is password protected, and `GET /api/settings` still returns
+  the RTSP password to LAN clients.

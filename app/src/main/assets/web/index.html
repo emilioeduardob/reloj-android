@@ -200,6 +200,25 @@
         <br>
         <button id="cameraView" class="secondary">View feed</button>
         <a id="cameraSnapshot" href="/api/camera/snapshot" target="_blank"><button class="secondary" type="button">Snapshot</button></a>
+
+        <h2 style="margin-top: 16px;">RTSP (for Frigate / VLC / NVR)</h2>
+        <div class="face-row">
+            <span>Enable RTSP server</span>
+            <label class="switch">
+                <input type="checkbox" id="rtspEnabled">
+                <span class="slider"></span>
+            </label>
+        </div>
+        <div class="status" id="rtspStatus">-</div>
+        <label for="rtspPort">Port</label>
+        <input id="rtspPort" type="number" min="1024" max="65535">
+        <label for="rtspUser">Username</label>
+        <input id="rtspUser" type="text" autocomplete="off">
+        <label for="rtspPassword">Password (required)</label>
+        <input id="rtspPassword" type="password" autocomplete="new-password">
+        <br>
+        <button id="rtspSave" class="secondary" type="button">Save RTSP</button>
+        <div class="status" id="rtspUrl" style="user-select: all;">-</div>
     </div>
 
     <div class="card">
@@ -270,7 +289,11 @@
             cameraEnabled: false,
             cameraFps: 10,
             cameraQuality: 70,
-            cameraResolution: '640x480'
+            cameraResolution: '640x480',
+            rtspEnabled: false,
+            rtspPort: 8554,
+            rtspUser: 'reloj',
+            rtspPassword: ''
         };
 
         function iconIdField(target) {
@@ -313,6 +336,11 @@
             document.getElementById('cameraFpsValue').textContent = currentSettings.cameraFps;
             document.getElementById('cameraQuality').value = currentSettings.cameraQuality;
             document.getElementById('cameraQualityValue').textContent = currentSettings.cameraQuality;
+            document.getElementById('rtspEnabled').checked = !!currentSettings.rtspEnabled;
+            document.getElementById('rtspPort').value = currentSettings.rtspPort;
+            document.getElementById('rtspUser').value = currentSettings.rtspUser;
+            document.getElementById('rtspPassword').value = currentSettings.rtspPassword;
+            renderRtspUrl();
 
             renderFaces(faces);
             renderSelectedIcon(selected);
@@ -549,6 +577,34 @@
             setTimeout(refreshCameraStatus, 1500);
         }
 
+        function renderRtspUrl() {
+            const user = encodeURIComponent(document.getElementById('rtspUser').value);
+            const port = document.getElementById('rtspPort').value;
+            document.getElementById('rtspUrl').textContent = `rtsp://${user}:<password>@${location.hostname}:${port}/live`;
+        }
+
+        async function saveRtsp() {
+            const raw = await fetch(`${API}/settings`).then(r => r.json());
+            const settings = { ...DEFAULT_SETTINGS, ...raw };
+            settings.rtspEnabled = document.getElementById('rtspEnabled').checked;
+            settings.rtspPort = parseInt(document.getElementById('rtspPort').value, 10) || 8554;
+            settings.rtspUser = document.getElementById('rtspUser').value;
+            settings.rtspPassword = document.getElementById('rtspPassword').value;
+            if (settings.rtspEnabled && !settings.rtspPassword) {
+                document.getElementById('rtspStatus').textContent = 'Set a password before enabling RTSP';
+                document.getElementById('rtspEnabled').checked = false;
+                return;
+            }
+            await fetch(`${API}/settings`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(settings)
+            });
+            currentSettings = settings;
+            renderRtspUrl();
+            setTimeout(refreshCameraStatus, 1500);
+        }
+
         function stopCameraFeed() {
             const img = document.getElementById('cameraFeed');
             img.removeAttribute('src');
@@ -700,10 +756,17 @@
                 else if (!s.running) text = 'Camera is starting (the clock app must be in the foreground)';
                 else text = `Streaming${s.width ? ` ${s.width}x${s.height}` : ''} (battery ${s.batteryTempC.toFixed(1)}°C)`;
                 document.getElementById('cameraStatus').textContent = text;
+                const r = await fetch(`${API}/camera/rtsp`).then(x => x.json());
+                document.getElementById('rtspStatus').textContent = r.running
+                    ? `RTSP listening on port ${r.port} (${r.clients} viewer${r.clients === 1 ? '' : 's'})`
+                    : 'RTSP is off';
             } catch (e) { /* ignore */ }
         }
 
         document.getElementById('cameraEnabled').addEventListener('change', saveCamera);
+        document.getElementById('rtspEnabled').addEventListener('change', saveRtsp);
+        document.getElementById('rtspSave').addEventListener('click', saveRtsp);
+        ['rtspUser', 'rtspPort'].forEach(id => document.getElementById(id).addEventListener('input', renderRtspUrl));
         document.getElementById('cameraResolution').addEventListener('change', saveCamera);
         ['Fps', 'Quality'].forEach(name => {
             const input = document.getElementById('camera' + name);

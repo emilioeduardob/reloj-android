@@ -115,6 +115,13 @@ Install on a connected device:
 | POST | `/api/icons/select` | Assign icon to a face |
 | DELETE | `/api/icons/selected` | Clear assigned icon |
 | GET | `/api/icons/selected` | Currently selected icon for a face |
+| GET | `/api/camera/rtsp` | RTSP server state (`running`, `port`, `clients`) |
+
+### RTSP camera
+
+Enable **RTSP** in the Camera card (set a password first) and open
+`rtsp://<user>:<password>@<phone-ip>:8554/live` in VLC, ffmpeg or an NVR. It is H.264 over
+RTP/TCP; the clock app must stay in the foreground for the camera to run.
 
 ## Architecture
 

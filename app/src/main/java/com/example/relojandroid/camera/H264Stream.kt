@@ -19,9 +19,21 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import java.util.concurrent.Executor
 
-class H264Init(val generation: Int, val codec: String, val width: Int, val height: Int, val segment: ByteArray)
+class H264Init(
+    val generation: Int,
+    val codec: String,
+    val width: Int,
+    val height: Int,
+    val segment: ByteArray,
+    /** Raw parameter sets (NAL units without start code), used by the RTSP SDP. */
+    val sps: ByteArray = ByteArray(0),
+    val pps: ByteArray = ByteArray(0)
+)
 
 class H264Fragment(val generation: Int, val keyframe: Boolean, val data: ByteArray)
+
+/** One encoded access unit as raw NAL units (no start codes) with its presentation time. */
+class H264Sample(val generation: Int, val keyframe: Boolean, val ptsUs: Long, val nals: List<ByteArray>)
 
 /**
  * Hardware H.264 encoder fed straight from the camera through the encoder's input surface.
@@ -43,6 +55,11 @@ class H264Stream {
 
     private val _fragments = MutableSharedFlow<H264Fragment>(extraBufferCapacity = 150, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val fragments: SharedFlow<H264Fragment> = _fragments
+
+    private val _samples = MutableSharedFlow<H264Sample>(extraBufferCapacity = 150, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** Raw access units for packetizers that do not want fMP4 (RTSP/RTP). Filled only while subscribed. */
+    val samples: SharedFlow<H264Sample> = _samples
 
     private val _generation = MutableStateFlow(0)
 
@@ -157,7 +174,7 @@ class H264Stream {
             val sp = sps
             val pp = pps
             if (_init.value == null && sp != null && pp != null) {
-                _init.value = H264Init(s.generation, Fmp4.codecString(sp), s.size.width, s.size.height, Fmp4.initSegment(sp, pp, s.size.width, s.size.height))
+                _init.value = H264Init(s.generation, Fmp4.codecString(sp), s.size.width, s.size.height, Fmp4.initSegment(sp, pp, s.size.width, s.size.height), sp, pp)
             }
         }
 
@@ -175,7 +192,9 @@ class H264Stream {
                 val buffer = s.codec.getOutputBuffer(index)
                 if (buffer != null && info.size > 0) {
                     val needsInit = _init.value == null
-                    val wanted = _fragments.subscriptionCount.value > 0
+                    val wantFragments = _fragments.subscriptionCount.value > 0
+                    val wantSamples = _samples.subscriptionCount.value > 0
+                    val wanted = wantFragments || wantSamples
                     val data = if (needsInit || wanted) ByteArray(info.size).also { buffer.position(info.offset); buffer.get(it) } else null
                     if (data != null && needsInit) learn(Fmp4.splitNalUnits(data))
                     val isMedia = info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0
@@ -186,9 +205,14 @@ class H264Stream {
                         lastPtsUs = info.presentationTimeUs
                         val decodeTime = (info.presentationTimeUs - firstPtsUs) * Fmp4.TIMESCALE / 1_000_000
                         val key = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
-                        _fragments.tryEmit(
-                            H264Fragment(s.generation, key, Fmp4.fragment(++sequence, decodeTime, duration, key, Fmp4.annexBToAvcc(data)))
-                        )
+                        if (wantFragments) {
+                            _fragments.tryEmit(
+                                H264Fragment(s.generation, key, Fmp4.fragment(++sequence, decodeTime, duration, key, Fmp4.annexBToAvcc(data)))
+                            )
+                        }
+                        if (wantSamples) {
+                            _samples.tryEmit(H264Sample(s.generation, key, info.presentationTimeUs, Fmp4.splitNalUnits(data)))
+                        }
                     }
                 }
                 s.codec.releaseOutputBuffer(index, false)
