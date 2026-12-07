@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -42,6 +43,10 @@ class SettingsRepository(private val context: Context) {
         val CALENDAR_ICON_THUMBNAIL_PATH = stringPreferencesKey("calendar_icon_thumbnail_path")
         val CALENDAR_DATE_PATTERN = stringPreferencesKey("calendar_date_pattern")
         val KANJI_LIST = stringPreferencesKey("kanji_list")
+        val CAMERA_ENABLED = booleanPreferencesKey("camera_enabled")
+        val CAMERA_FPS = intPreferencesKey("camera_fps")
+        val CAMERA_QUALITY = intPreferencesKey("camera_quality")
+        val CAMERA_RESOLUTION = stringPreferencesKey("camera_resolution")
     }
 
     val settings: Flow<Settings> = context.dataStore.data.map { prefs ->
@@ -62,7 +67,11 @@ class SettingsRepository(private val context: Context) {
             calendarIconId = prefs[Keys.CALENDAR_ICON_ID],
             calendarIconThumbnailPath = prefs[Keys.CALENDAR_ICON_THUMBNAIL_PATH],
             calendarDatePattern = prefs[Keys.CALENDAR_DATE_PATTERN] ?: DEFAULT_SETTINGS.calendarDatePattern,
-            kanjiList = prefs[Keys.KANJI_LIST] ?: DEFAULT_SETTINGS.kanjiList
+            kanjiList = prefs[Keys.KANJI_LIST] ?: DEFAULT_SETTINGS.kanjiList,
+            cameraEnabled = prefs[Keys.CAMERA_ENABLED] ?: DEFAULT_SETTINGS.cameraEnabled,
+            cameraFps = prefs[Keys.CAMERA_FPS] ?: DEFAULT_SETTINGS.cameraFps,
+            cameraQuality = prefs[Keys.CAMERA_QUALITY] ?: DEFAULT_SETTINGS.cameraQuality,
+            cameraResolution = prefs[Keys.CAMERA_RESOLUTION] ?: DEFAULT_SETTINGS.cameraResolution
         )
     }
 
@@ -85,6 +94,10 @@ class SettingsRepository(private val context: Context) {
             setOrRemove(prefs, Keys.CALENDAR_ICON_THUMBNAIL_PATH, settings.calendarIconThumbnailPath)
             prefs[Keys.CALENDAR_DATE_PATTERN] = settings.calendarDatePattern.trim().takeIf { it.isNotBlank() } ?: DEFAULT_SETTINGS.calendarDatePattern
             prefs[Keys.KANJI_LIST] = settings.kanjiList
+            prefs[Keys.CAMERA_ENABLED] = settings.cameraEnabled
+            prefs[Keys.CAMERA_FPS] = settings.cameraFps.coerceIn(1, 30)
+            prefs[Keys.CAMERA_QUALITY] = settings.cameraQuality.coerceIn(10, 100)
+            prefs[Keys.CAMERA_RESOLUTION] = settings.cameraResolution
         }
     }
 
