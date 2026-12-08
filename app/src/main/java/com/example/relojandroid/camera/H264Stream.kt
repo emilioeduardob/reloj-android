@@ -114,19 +114,8 @@ class H264Stream {
     }
 
     private fun createSession(size: Size, fps: Int): Session {
-        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, size.width, size.height).apply {
-            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-            setInteger(MediaFormat.KEY_BIT_RATE, bitrateFor(size, fps))
-            setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
-            setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
-            setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline)
-            setInteger(MediaFormat.KEY_PRIORITY, 0)
-            if (Build.VERSION.SDK_INT >= 30) setInteger(MediaFormat.KEY_LATENCY, 1)
-        }
-        val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+        val codec = configureEncoder(size, fps)
         try {
-            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             val surface = codec.createInputSurface()
             codec.start()
             val created = Session(nextGeneration(), codec, surface, size, fps)
@@ -138,6 +127,43 @@ class H264Stream {
             throw e
         }
     }
+
+    /**
+     * Some encoders (MediaTek on Android 9, e.g. Fire tablets) reject the optional tuning keys,
+     * so retry with fewer of them until one configuration is accepted.
+     */
+    private fun configureEncoder(size: Size, fps: Int): MediaCodec {
+        var failure: Exception? = null
+        for (tuning in Tuning.entries) {
+            val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            try {
+                codec.configure(encoderFormat(size, fps, tuning), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                if (tuning != Tuning.FULL) Log.w(TAG, "Encoder configured with $tuning tuning")
+                return codec
+            } catch (e: Exception) {
+                codec.release()
+                failure = e
+            }
+        }
+        throw failure!!
+    }
+
+    private enum class Tuning { FULL, NO_PROFILE, MINIMAL }
+
+    private fun encoderFormat(size: Size, fps: Int, tuning: Tuning) =
+        MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, size.width, size.height).apply {
+            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+            setInteger(MediaFormat.KEY_BIT_RATE, bitrateFor(size, fps))
+            setInteger(MediaFormat.KEY_FRAME_RATE, fps)
+            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+            if (tuning == Tuning.MINIMAL) return@apply
+            setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
+            setInteger(MediaFormat.KEY_PRIORITY, 0)
+            if (Build.VERSION.SDK_INT >= 30) setInteger(MediaFormat.KEY_LATENCY, 1)
+            if (tuning == Tuning.FULL) {
+                setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline)
+            }
+        }
 
     private fun nextGeneration(): Int {
         _generation.update { it + 1 }
