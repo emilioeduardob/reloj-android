@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
+import java.time.LocalDate
 
 @Serializable
 data class AwtrixStatus(
@@ -22,8 +23,8 @@ data class AwtrixStatus(
 )
 
 /**
- * Keeps the exchange rate and weather apps of an AWTRIX 3 clock up to date while
- * [Settings.awtrixEnabled] is on.
+ * Keeps the exchange rate, weather and kanji apps of an AWTRIX 3 clock up to date while
+ * [Settings.awtrixEnabled] is on. The kanji app follows the "kanji" face toggle.
  */
 class AwtrixSync(
     private val settings: Flow<Settings>,
@@ -38,7 +39,8 @@ class AwtrixSync(
         val host: String,
         val exchangeSource: String,
         val lat: Double,
-        val lon: Double
+        val lon: Double,
+        val kanji: Boolean
     )
 
     suspend fun run() {
@@ -61,7 +63,7 @@ class AwtrixSync(
 
     private fun Settings.toTarget(): Target? {
         if (!awtrixEnabled || !AwtrixPayloads.isValidHost(awtrixHost)) return null
-        return Target(awtrixHost, exchangeSource, weatherLat, weatherLon)
+        return Target(awtrixHost, exchangeSource, weatherLat, weatherLon, "kanji" in enabledFaces)
     }
 
     private suspend fun push(target: Target): Boolean {
@@ -73,7 +75,19 @@ class AwtrixSync(
             },
             attempt("weather") {
                 val weather = weatherApi.fetchCurrent(target.lat, target.lon)
-                client.putApp(target.host, WEATHER_APP, AwtrixPayloads.weather(weather).toString())
+                // Without the icon list the app's own static icon is drawn.
+                var icons = emptySet<String>()
+                attempt("icon list") { icons = client.icons(target.host) }
+                client.putApp(target.host, WEATHER_APP, AwtrixPayloads.weather(weather, icons).toString())
+            },
+            attempt("kanji") {
+                // An empty body removes the app when the face is turned off.
+                val body = if (target.kanji) {
+                    AwtrixPayloads.kanji(KanjiCard.forDay(LocalDate.now().toEpochDay())).toString()
+                } else {
+                    ""
+                }
+                client.putApp(target.host, KANJI_APP, body)
             }
         )
         _status.value = AwtrixStatus(
@@ -84,7 +98,7 @@ class AwtrixSync(
     }
 
     private suspend fun remove(host: String) {
-        for (app in listOf(EXCHANGE_APP, WEATHER_APP)) {
+        for (app in listOf(EXCHANGE_APP, WEATHER_APP, KANJI_APP)) {
             attempt("remove $app") { client.putApp(host, app, "") }
         }
     }
@@ -106,6 +120,7 @@ class AwtrixSync(
         const val TAG = "AwtrixSync"
         const val EXCHANGE_APP = "dolar"
         const val WEATHER_APP = "clima"
+        const val KANJI_APP = "kanji"
         const val REFRESH_MILLIS = 5 * 60 * 1000L
         const val RETRY_MILLIS = 60 * 1000L
     }
