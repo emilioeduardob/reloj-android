@@ -119,7 +119,12 @@ app/src/main/assets/web/index.html  # Config panel served at /
 ## AWTRIX clock
 
 - `awtrix/AwtrixSync` pushes the exchange rate and weather to an AWTRIX 3 clock (such as an
-  Ulanzi TC001) as custom apps `dolar` and `clima`, every 5 minutes (1 minute after a failure).
+  Ulanzi TC001) as custom apps `dolar`, `clima` and `kanji`, every 5 minutes (1 minute after a
+  failure).
+- `kanji` follows the Kanji face toggle. It uses its own list of simple kanji (`KanjiCard`, with
+  Misaki 8x8 glyphs), not `Settings.kanjiList`: complex kanji are unreadable at 8x8.
+- Weather uses the clock's `w-*.gif` icons when `GET /list?dir=/ICONS` shows them, and draws the
+  app's static icon otherwise.
 - It is off by default (`Settings.awtrixEnabled`, `Settings.awtrixHost`) and runs while the app
   process is alive. Turning it off removes the apps from the clock.
 - `AwtrixPayloads` builds the JSON bodies; `GET /api/awtrix/status` reports the last result.

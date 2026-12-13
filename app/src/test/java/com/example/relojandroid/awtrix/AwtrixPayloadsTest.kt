@@ -37,6 +37,41 @@ class AwtrixPayloadsTest {
     }
 
     @Test
+    fun weatherPrefersTheClocksAnimatedIcon() {
+        val sunny = WeatherResult(temperature = 20.0, weatherCode = 0, windSpeed = 1.0, isDay = true)
+
+        val page = AwtrixPayloads.weather(sunny, setOf("w-sunny"))
+
+        assertEquals("w-sunny", page.getValue("icon").jsonPrimitive.content)
+        assertFalse("draw" in page)
+    }
+
+    @Test
+    fun kanjiHasAReadingPageAndAMeaningPage() {
+        val pages = AwtrixPayloads.kanji(KanjiCard('一', "いち", "one"))
+
+        val bitmap = pages[0].jsonObject.getValue("draw").jsonArray[0].jsonObject.getValue("db").jsonArray
+        assertEquals(32 * 8, bitmap[4].jsonArray.size)
+        assertEquals("one", pages[1].jsonObject.getValue("text").jsonPrimitive.content)
+    }
+
+    @Test
+    fun everyKanjiCardFitsTheMatrixAndHasItsGlyphs() {
+        KanjiCard.ALL.forEach { card ->
+            assertTrue("${card.kanji}: reading too long", card.reading.length <= 3)
+            AwtrixPayloads.kanji(card)
+        }
+    }
+
+    @Test
+    fun kanjiChangesDailyAndCycles() {
+        val size = KanjiCard.ALL.size.toLong()
+
+        assertEquals(KanjiCard.ALL[0], KanjiCard.forDay(0))
+        assertEquals(KanjiCard.ALL[1], KanjiCard.forDay(size + 1))
+    }
+
+    @Test
     fun hostMustBeABareHostWithOptionalPort() {
         assertTrue(AwtrixPayloads.isValidHost("192.168.50.94"))
         assertTrue(AwtrixPayloads.isValidHost("awtrix_2c2690.local:80"))
