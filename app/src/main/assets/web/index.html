@@ -222,6 +222,16 @@
     </div>
 
     <div class="card">
+        <h2>AWTRIX clock</h2>
+        <label><input type="checkbox" id="awtrixEnabled"> Send dollar rate and weather</label>
+        <label for="awtrixHost">Clock IP address</label>
+        <input id="awtrixHost" type="text" placeholder="192.168.1.50" autocomplete="off">
+        <br><br>
+        <button id="awtrixSave" class="secondary" type="button">Save AWTRIX</button>
+        <div class="status" id="awtrixStatus">-</div>
+    </div>
+
+    <div class="card">
         <h2>Settings</h2>
         <label for="rotation">Rotation interval (seconds)</label>
         <input id="rotation" type="range" min="5" max="300" step="5">
@@ -293,7 +303,9 @@
             rtspEnabled: false,
             rtspPort: 8554,
             rtspUser: 'reloj',
-            rtspPassword: ''
+            rtspPassword: '',
+            awtrixEnabled: false,
+            awtrixHost: ''
         };
 
         function iconIdField(target) {
@@ -341,6 +353,8 @@
             document.getElementById('rtspUser').value = currentSettings.rtspUser;
             document.getElementById('rtspPassword').value = currentSettings.rtspPassword;
             renderRtspUrl();
+            document.getElementById('awtrixEnabled').checked = !!currentSettings.awtrixEnabled;
+            document.getElementById('awtrixHost').value = currentSettings.awtrixHost;
 
             renderFaces(faces);
             renderSelectedIcon(selected);
@@ -577,6 +591,36 @@
             setTimeout(refreshCameraStatus, 1500);
         }
 
+        async function saveAwtrix() {
+            const raw = await fetch(`${API}/settings`).then(r => r.json());
+            const settings = { ...DEFAULT_SETTINGS, ...raw };
+            settings.awtrixEnabled = document.getElementById('awtrixEnabled').checked;
+            settings.awtrixHost = document.getElementById('awtrixHost').value.trim();
+            const response = await fetch(`${API}/settings`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(settings)
+            });
+            if (!response.ok) {
+                const body = await response.json().catch(() => ({}));
+                document.getElementById('awtrixStatus').textContent = body.error || 'Could not save';
+                return;
+            }
+            currentSettings = settings;
+            setTimeout(refreshAwtrixStatus, 3000);
+        }
+
+        async function refreshAwtrixStatus() {
+            if (document.hidden) return;
+            try {
+                const s = await fetch(`${API}/awtrix/status`).then(r => r.json());
+                let text = 'Not sending';
+                if (s.lastError) text = `Error: ${s.lastError}`;
+                else if (s.lastSuccessMillis) text = `Sent at ${new Date(s.lastSuccessMillis).toLocaleTimeString()}`;
+                document.getElementById('awtrixStatus').textContent = text;
+            } catch (e) { /* ignore */ }
+        }
+
         function renderRtspUrl() {
             const user = encodeURIComponent(document.getElementById('rtspUser').value);
             const port = document.getElementById('rtspPort').value;
@@ -763,6 +807,10 @@
             } catch (e) { /* ignore */ }
         }
 
+        document.getElementById('awtrixSave').addEventListener('click', saveAwtrix);
+        document.getElementById('awtrixEnabled').addEventListener('change', saveAwtrix);
+        refreshAwtrixStatus();
+        setInterval(refreshAwtrixStatus, 5000);
         document.getElementById('cameraEnabled').addEventListener('change', saveCamera);
         document.getElementById('rtspEnabled').addEventListener('change', saveRtsp);
         document.getElementById('rtspSave').addEventListener('click', saveRtsp);

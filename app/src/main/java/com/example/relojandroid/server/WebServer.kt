@@ -2,6 +2,8 @@ package com.example.relojandroid.server
 
 import android.content.Context
 import androidx.compose.ui.graphics.Color
+import com.example.relojandroid.awtrix.AwtrixPayloads
+import com.example.relojandroid.awtrix.AwtrixSync
 import com.example.relojandroid.camera.CameraStreamer
 import com.example.relojandroid.camera.RtspServer
 import com.example.relojandroid.data.IconRepository
@@ -58,7 +60,8 @@ class WebServer(
     private val faces: List<Face>,
     private val faceEngine: FaceEngine,
     private val cameraStreamer: CameraStreamer,
-    private val rtspServer: RtspServer
+    private val rtspServer: RtspServer,
+    private val awtrixSync: AwtrixSync
 ) {
     private var server: EmbeddedServer<*, *>? = null
 
@@ -113,6 +116,11 @@ class WebServer(
                     call.respond(HttpStatusCode.BadRequest, mapOf("error" to "RTSP needs a password"))
                     return@post
                 }
+                val awtrixHost = request.awtrixHost.trim()
+                if ((request.awtrixEnabled || awtrixHost.isNotEmpty()) && !AwtrixPayloads.isValidHost(awtrixHost)) {
+                    call.respond(HttpStatusCode.BadRequest, mapOf("error" to "AWTRIX needs an IP address or host name"))
+                    return@post
+                }
                 val validatedPattern = validateDatePattern(request.calendarDatePattern)
                 settingsRepository.updateSettings(request.copy(calendarDatePattern = validatedPattern))
                 call.respond(mapOf("ok" to true))
@@ -139,6 +147,10 @@ class WebServer(
                         serverPort = settings.serverPort
                     )
                 )
+            }
+
+            get("/api/awtrix/status") {
+                call.respond(awtrixSync.status.value)
             }
 
             get("/api/preview") {

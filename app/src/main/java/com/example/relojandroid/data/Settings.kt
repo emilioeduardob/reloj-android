@@ -29,5 +29,7 @@ data class Settings(
     val rtspEnabled: Boolean = false,
     val rtspPort: Int = 8554,
     val rtspUser: String = "reloj",
-    val rtspPassword: String = ""
+    val rtspPassword: String = "",
+    val awtrixEnabled: Boolean = false,
+    val awtrixHost: String = ""
 )

@@ -51,6 +51,8 @@ class SettingsRepository(private val context: Context) {
         val RTSP_PORT = intPreferencesKey("rtsp_port")
         val RTSP_USER = stringPreferencesKey("rtsp_user")
         val RTSP_PASSWORD = stringPreferencesKey("rtsp_password")
+        val AWTRIX_ENABLED = booleanPreferencesKey("awtrix_enabled")
+        val AWTRIX_HOST = stringPreferencesKey("awtrix_host")
     }
 
     val settings: Flow<Settings> = context.dataStore.data.map { prefs ->
@@ -79,7 +81,9 @@ class SettingsRepository(private val context: Context) {
             rtspEnabled = prefs[Keys.RTSP_ENABLED] ?: DEFAULT_SETTINGS.rtspEnabled,
             rtspPort = prefs[Keys.RTSP_PORT] ?: DEFAULT_SETTINGS.rtspPort,
             rtspUser = prefs[Keys.RTSP_USER] ?: DEFAULT_SETTINGS.rtspUser,
-            rtspPassword = prefs[Keys.RTSP_PASSWORD] ?: DEFAULT_SETTINGS.rtspPassword
+            rtspPassword = prefs[Keys.RTSP_PASSWORD] ?: DEFAULT_SETTINGS.rtspPassword,
+            awtrixEnabled = prefs[Keys.AWTRIX_ENABLED] ?: DEFAULT_SETTINGS.awtrixEnabled,
+            awtrixHost = prefs[Keys.AWTRIX_HOST] ?: DEFAULT_SETTINGS.awtrixHost
         )
     }
 
@@ -110,6 +114,8 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.RTSP_PORT] = settings.rtspPort.coerceIn(1024, 65535)
             prefs[Keys.RTSP_USER] = settings.rtspUser.trim().ifEmpty { DEFAULT_SETTINGS.rtspUser }
             prefs[Keys.RTSP_PASSWORD] = settings.rtspPassword
+            prefs[Keys.AWTRIX_ENABLED] = settings.awtrixEnabled
+            prefs[Keys.AWTRIX_HOST] = settings.awtrixHost.trim()
         }
     }
 

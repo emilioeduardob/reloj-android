@@ -1,6 +1,7 @@
 package com.example.relojandroid.engine
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 
 /**
  * 8x8 pixel-art weather icons drawn in the color section of the display.
@@ -130,6 +131,11 @@ private val patterns: Map<WeatherIcon, List<String>> = mapOf(
         "........"
     )
 )
+
+/** The icon as 64 `0xRRGGBB` values, row by row; unlit pixels are 0. */
+fun WeatherIcon.rgbPixels(): List<Int> = patterns.getValue(this).flatMap { line ->
+    line.map { char -> colorFor(char)?.let { it.toArgb() and 0xFFFFFF } ?: 0 }
+}
 
 private fun colorFor(char: Char): Color? = when (char) {
     'Y' -> yellow

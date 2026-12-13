@@ -2,6 +2,7 @@ package com.example.relojandroid
 
 import android.app.Application
 import android.util.Log
+import com.example.relojandroid.awtrix.AwtrixSync
 import com.example.relojandroid.camera.CameraStreamer
 import com.example.relojandroid.camera.RtspConfig
 import com.example.relojandroid.camera.RtspServer
@@ -30,6 +31,8 @@ class RelojApplication : Application() {
         private set
     lateinit var webServer: WebServer
         private set
+    lateinit var awtrixSync: AwtrixSync
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -40,7 +43,10 @@ class RelojApplication : Application() {
         faceEngine = FaceEngine(faces, settingsRepository.settings, applicationScope)
         cameraStreamer = CameraStreamer(this, settingsRepository.settings, applicationScope)
         rtspServer = RtspServer(cameraStreamer.h264, applicationScope)
-        webServer = WebServer(this, settingsRepository, iconRepository, faces, faceEngine, cameraStreamer, rtspServer)
+        awtrixSync = AwtrixSync(settingsRepository.settings)
+        webServer = WebServer(this, settingsRepository, iconRepository, faces, faceEngine, cameraStreamer, rtspServer, awtrixSync)
+
+        applicationScope.launch { awtrixSync.run() }
 
         applicationScope.launch {
             try {
