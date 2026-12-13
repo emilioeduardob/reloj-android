@@ -116,6 +116,14 @@ app/src/main/assets/web/index.html  # Config panel served at /
 - New touch behavior: implement `Face.onTap()` or add new gestures in
   `PixelClockScreen` and route them through `FaceEngine`.
 
+## AWTRIX clock
+
+- `awtrix/AwtrixSync` pushes the exchange rate and weather to an AWTRIX 3 clock (such as an
+  Ulanzi TC001) as custom apps `dolar` and `clima`, every 5 minutes (1 minute after a failure).
+- It is off by default (`Settings.awtrixEnabled`, `Settings.awtrixHost`) and runs while the app
+  process is alive. Turning it off removes the apps from the clock.
+- `AwtrixPayloads` builds the JSON bodies; `GET /api/awtrix/status` reports the last result.
+
 ## IP camera
 
 - `CameraStreamer` binds CameraX (front camera, `ImageAnalysis`) to `MainActivity`'s
